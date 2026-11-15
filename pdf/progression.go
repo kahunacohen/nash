@@ -1,0 +1,156 @@
+package pdf
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"nash/song"
+)
+
+// progression draws the Nashville chart. Each token is placed at its source column times a
+// fixed unit, so the columns the author lined up in the Markdown stay lined up in the PDF.
+func (r *renderer) progression(lines []string) {
+	f := r.f
+	pageW, pageH := f.GetPageSize()
+	width := pageW - marginL - marginR
+
+	tokens := make([][]song.Token, len(lines))
+	maxCols := 1.0
+	for i, l := range lines {
+		tokens[i] = song.TokenizeLine(l)
+		for _, t := range tokens[i] {
+			n := float64(t.Col + utf8.RuneCountInString(t.Text))
+			if t.Kind == song.TokenAnnotation {
+				n = float64(t.Col) + float64(utf8.RuneCountInString(t.Text))*0.6 // annotations use a smaller font
+			}
+			maxCols = max(maxCols, n)
+		}
+	}
+	unit := min(maxUnit, width/maxCols)
+
+	for _, toks := range tokens {
+		if len(toks) == 0 {
+			f.SetY(f.GetY() + progBlankH)
+			continue
+		}
+		if f.GetY()+progLineH > pageH-marginB {
+			f.AddPage()
+		}
+		y := f.GetY()
+		base := y + 6.5
+		for _, t := range toks {
+			x := marginL + float64(t.Col)*unit
+			switch t.Kind {
+			case song.TokenSection:
+				r.sectionBox(x, base, unit, t.Text)
+			case song.TokenChord:
+				r.chord(x, base, t.Chord)
+			case song.TokenBar:
+				r.barLines(x+unit/2, base, false)
+			case song.TokenDoubleBar:
+				r.barLines(x+unit, base, true)
+			case song.TokenRepeatStart:
+				r.repeat(x+1.5*unit, base, true)
+			case song.TokenRepeatEnd:
+				r.repeat(x+1.5*unit, base, false)
+			case song.TokenRepeatBar:
+				r.font("B", chordPt, [3]int{0, 0, 0})
+				f.Text(x, base, "%")
+			case song.TokenAnnotation:
+				r.font("I", 9, grey)
+				f.Text(x, base, t.Text)
+			default:
+				r.font("", 12, [3]int{0, 0, 0})
+				f.Text(x, base, t.Text)
+			}
+		}
+		f.SetY(y + progLineH)
+	}
+}
+
+// sectionBox draws a section letter (I, V, C, ...) in a box, like |V| in the source.
+func (r *renderer) sectionBox(x, base, unit float64, label string) {
+	f := r.f
+	r.font("B", 11, [3]int{0, 0, 0})
+	w := max(3*unit, f.GetStringWidth(label)+3)
+	h := 6.5
+	f.SetDrawColor(0, 0, 0)
+	f.SetLineWidth(0.4)
+	f.Rect(x, base-5, w, h, "D")
+	f.Text(x+(w-f.GetStringWidth(label))/2, base, label)
+}
+
+// chord draws one chord: ♭6, 1−, 6△7 (△ and extension raised), 5₇ (extension lowered), 4/1.
+func (r *renderer) chord(x, base float64, c *song.Chord) {
+	f := r.f
+	black := [3]int{0, 0, 0}
+	put := func(style string, size, dy float64, s string) {
+		r.font(style, size, black)
+		f.Text(x, base+dy, s)
+		x += f.GetStringWidth(s)
+	}
+	accidental := func(a string) string {
+		return strings.NewReplacer("b", "♭", "#", "♯").Replace(a)
+	}
+	if c.Accidental != "" {
+		put("", 11, -1.6, accidental(c.Accidental))
+	}
+	put("B", chordPt, 0, c.Root)
+	if c.Minor {
+		put("B", chordPt, 0, "−")
+	}
+	if c.Quality != "" {
+		put("", 9, -3.2, c.Quality)
+	}
+	if c.Major {
+		put("", 9, -3.2, "△")
+		if c.Extension != "" {
+			put("B", 8, -3.2, c.Extension)
+		}
+	} else if c.Extension != "" {
+		put("B", 8, 1.8, c.Extension)
+	}
+	if c.Sus != "" {
+		put("", 8, -3.2, c.Sus)
+	}
+	if c.Bass != "" {
+		put("B", chordPt, 0, "/")
+		if c.BassAccidental != "" {
+			put("", 9, -1.4, accidental(c.BassAccidental))
+		}
+		put("B", 12, 0, c.Bass)
+	}
+}
+
+// barLines draws | (single) or || (double) centred on cx.
+func (r *renderer) barLines(cx, base float64, double bool) {
+	f := r.f
+	f.SetDrawColor(0, 0, 0)
+	f.SetLineWidth(0.3)
+	top, bottom := base-5.5, base+1.5
+	if double {
+		f.Line(cx-0.6, top, cx-0.6, bottom)
+		f.Line(cx+0.6, top, cx+0.6, bottom)
+		return
+	}
+	f.Line(cx, top, cx, bottom)
+}
+
+// repeat draws a repeat sign centred on cx: ||: when start is true, :|| otherwise.
+func (r *renderer) repeat(cx, base float64, start bool) {
+	f := r.f
+	f.SetDrawColor(0, 0, 0)
+	f.SetFillColor(0, 0, 0)
+	top, bottom := base-5.5, base+1.5
+	dir := 1.0
+	if !start {
+		dir = -1
+	}
+	f.SetLineWidth(0.8)
+	f.Line(cx-1.2*dir, top, cx-1.2*dir, bottom)
+	f.SetLineWidth(0.25)
+	f.Line(cx-0.1*dir, top, cx-0.1*dir, bottom)
+	dotX := cx + 1.0*dir
+	f.Circle(dotX, base-3.3, 0.45, "F")
+	f.Circle(dotX, base-0.7, 0.45, "F")
+}

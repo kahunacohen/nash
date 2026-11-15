@@ -11,6 +11,4 @@ var (
 	SansBold []byte
 	//go:embed DejaVuSans-Oblique.ttf
 	SansOblique []byte
-	//go:embed DejaVuSansMono.ttf
-	Mono []byte
 )

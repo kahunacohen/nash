@@ -54,13 +54,13 @@ func (r *renderer) progression(lines []string) {
 			case song.TokenRepeatEnd:
 				r.repeat(x+1.5*unit, base, false)
 			case song.TokenRepeatBar:
-				r.font("B", chordPt, [3]int{0, 0, 0})
+				r.font("B", chordPt, black)
 				f.Text(x, base, "%")
 			case song.TokenAnnotation:
 				r.font("I", 9, grey)
 				f.Text(x, base, t.Text)
 			default:
-				r.font("", 12, [3]int{0, 0, 0})
+				r.font("", 12, black)
 				f.Text(x, base, t.Text)
 			}
 		}
@@ -71,7 +71,7 @@ func (r *renderer) progression(lines []string) {
 // sectionBox draws a section letter (I, V, C, ...) in a box, like |V| in the source.
 func (r *renderer) sectionBox(x, base, unit float64, label string) {
 	f := r.f
-	r.font("B", 11, [3]int{0, 0, 0})
+	r.font("B", 11, black)
 	w := max(3*unit, f.GetStringWidth(label)+3)
 	h := 6.5
 	f.SetDrawColor(0, 0, 0)
@@ -80,10 +80,9 @@ func (r *renderer) sectionBox(x, base, unit float64, label string) {
 	f.Text(x+(w-f.GetStringWidth(label))/2, base, label)
 }
 
-// chord draws one chord: ♭6, 1−, 6△7 (△ and extension raised), 5₇ (extension lowered), 4/1.
+// chord draws one chord: ♭6, 1−, 6△7 and 5⁷ (△ and extension raised), 4/1.
 func (r *renderer) chord(x, base float64, c *song.Chord) {
 	f := r.f
-	black := [3]int{0, 0, 0}
 	put := func(style string, size, dy float64, s string) {
 		r.font(style, size, black)
 		f.Text(x, base+dy, s)
@@ -100,15 +99,13 @@ func (r *renderer) chord(x, base float64, c *song.Chord) {
 		put("B", chordPt, 0, "−")
 	}
 	if c.Quality != "" {
-		put("", 9, -3.2, c.Quality)
+		put("", 9, -3.2, strings.ReplaceAll(c.Quality, "o", "°"))
 	}
 	if c.Major {
 		put("", 9, -3.2, "△")
-		if c.Extension != "" {
-			put("B", 8, -3.2, c.Extension)
-		}
-	} else if c.Extension != "" {
-		put("B", 8, 1.8, c.Extension)
+	}
+	if c.Extension != "" {
+		put("B", 8, -3.2, c.Extension)
 	}
 	if c.Sus != "" {
 		put("", 8, -3.2, c.Sus)

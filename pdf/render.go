@@ -17,12 +17,13 @@ import (
 
 // BookParams describes the song book to render.
 type BookParams struct {
-	Artist func(*song.Song) string // canonical artist name for a song (TOC grouping)
-	Output string                  // PDF file path
-	Songs  []*song.Song            // already filtered and sorted
-	Sort   library.SortBy          // SortTitle or SortArtist: decides the TOC headings
-	TOC    bool                    // title page + table of contents
-	Title  string                  // book title on the title page
+	Artist      func(*song.Song) string // canonical artist name for a song (TOC grouping)
+	CheatSheets []CheatSheet            // pages after the contents, before the first song
+	Output      string                  // PDF file path
+	Songs       []*song.Song            // already filtered and sorted
+	Sort        library.SortBy          // SortTitle or SortArtist: decides the TOC headings
+	Title       string                  // book title on the title page
+	TOC         bool                    // print the table of contents
 }
 
 const (
@@ -38,20 +39,25 @@ const (
 	lyricStanzaH = 3.0
 )
 
-var grey = [3]int{110, 110, 110}
+var (
+	black = [3]int{0, 0, 0}
+	grey  = [3]int{110, 110, 110}
+)
 
+// renderer draws one pass of the book. The book's items are the cheat sheets, then the songs;
+// links, pages and starts are indexed by item.
 type renderer struct {
 	cur      *song.Song // song being drawn, for the "(cont.)" header
 	curStart int        // page where cur starts
 	f        *fpdf.Fpdf
 	links    []int
 	p        BookParams
-	pages    []int // song start pages from the first pass (nil in the first pass)
-	starts   []int // song start pages recorded in this pass
+	pages    []int // item start pages from the first pass (nil in the first pass)
+	starts   []int // item start pages recorded in this pass
 }
 
 // Render writes the song book. It renders twice: the first pass finds the page where each
-// song starts, the second pass prints those numbers in the table of contents. The TOC layout
+// item starts, the second pass prints those numbers in the table of contents. The TOC layout
 // does not depend on the number values, so both passes paginate the same way.
 func Render(p BookParams) error {
 	if len(p.Songs) == 0 {
@@ -67,7 +73,7 @@ func Render(p BookParams) error {
 	}
 	for i := range first.starts {
 		if first.starts[i] != second.starts[i] {
-			return fmt.Errorf("internal error: page numbers changed between passes for %q", p.Songs[i].Title)
+			return fmt.Errorf("internal error: page numbers changed between passes (item %d)", i)
 		}
 	}
 	return second.f.OutputFileAndClose(p.Output)
@@ -80,27 +86,39 @@ func renderPass(p BookParams, pages []int) (*renderer, error) {
 	f.AddUTF8FontFromBytes("sans", "", fonts.Sans)
 	f.AddUTF8FontFromBytes("sans", "B", fonts.SansBold)
 	f.AddUTF8FontFromBytes("sans", "I", fonts.SansOblique)
-	f.AddUTF8FontFromBytes("mono", "", fonts.Mono)
 	f.SetTitle(p.Title, true)
 	f.SetCreator("nash", true)
 
 	r := &renderer{f: f, p: p, pages: pages}
 	f.SetHeaderFunc(r.header)
 	f.SetFooterFunc(r.footer)
-	for range p.Songs {
+	for range len(p.CheatSheets) + len(p.Songs) {
 		r.links = append(r.links, f.AddLink())
 	}
+	r.titlePage()
 	if p.TOC {
-		r.titlePage()
 		r.toc()
 	}
+	for i, cs := range p.CheatSheets {
+		r.startItem(i)
+		if err := r.cheatSheet(cs); err != nil {
+			return nil, err
+		}
+	}
 	for i, s := range p.Songs {
-		r.song(i, s)
+		r.song(len(p.CheatSheets)+i, s)
 	}
 	if err := f.Error(); err != nil {
 		return nil, err
 	}
 	return r, nil
+}
+
+// startItem starts item i on a new page and records where it starts.
+func (r *renderer) startItem(i int) {
+	r.f.AddPage()
+	r.f.SetLink(r.links[i], 0, -1)
+	r.starts = append(r.starts, r.f.PageNo())
 }
 
 func (r *renderer) header() {
@@ -113,7 +131,7 @@ func (r *renderer) header() {
 }
 
 func (r *renderer) footer() {
-	if r.p.TOC && r.f.PageNo() == 1 {
+	if r.f.PageNo() == 1 {
 		return // no number on the title page
 	}
 	r.f.SetY(-12)
@@ -127,58 +145,67 @@ func (r *renderer) font(style string, size float64, color [3]int) {
 }
 
 func (r *renderer) titlePage() {
-	f := r.f
-	f.AddPage()
-	f.SetY(95)
-	r.font("B", 32, [3]int{0, 0, 0})
-	f.MultiCell(0, 14, r.p.Title, "", "C", false)
-	f.Ln(4)
-	r.font("", 12, grey)
-	n := len(r.p.Songs)
-	word := "songs"
-	if n == 1 {
-		word = "song"
-	}
-	f.CellFormat(0, 6, fmt.Sprintf("%d %s", n, word), "", 1, "C", false, 0, "")
+	r.f.AddPage()
+	r.f.SetY(110)
+	r.font("B", 32, black)
+	r.f.MultiCell(0, 14, r.p.Title, "", "C", false)
+}
+
+// tocEntry is one line of the table of contents.
+type tocEntry struct {
+	group string // heading above the entry; a new heading starts when it changes
+	item  int    // index into links and pages
+	note  string // grey text after the title (the artist)
+	title string
 }
 
 func (r *renderer) toc() {
+	var entries []tocEntry
+	for i, cs := range r.p.CheatSheets {
+		entries = append(entries, tocEntry{group: "Cheat sheets", item: i, title: cs.Title()})
+	}
+	for i, s := range r.p.Songs {
+		e := tocEntry{group: r.tocGroup(s), item: len(r.p.CheatSheets) + i, title: s.Title}
+		if r.p.Sort != library.SortArtist {
+			e.note = r.p.Artist(s)
+		}
+		entries = append(entries, e)
+	}
+
 	f := r.f
 	f.AddPage()
-	r.font("B", 20, [3]int{0, 0, 0})
+	r.font("B", 20, black)
 	f.CellFormat(0, 10, "Contents", "", 1, "L", false, 0, "")
 	f.Ln(3)
-
 	pageW, _ := f.GetPageSize()
 	width := pageW - marginL - marginR
 	group := ""
-	for i, s := range r.p.Songs {
-		g := r.tocGroup(s)
-		if g != group {
-			group = g
+	for _, e := range entries {
+		if e.group != group {
+			group = e.group
 			if f.GetY() > 250 {
 				f.AddPage()
 			}
 			f.Ln(2)
-			r.font("B", 12, [3]int{0, 0, 0})
-			f.CellFormat(0, 7, g, "", 1, "L", false, 0, "")
+			r.font("B", 12, black)
+			f.CellFormat(0, 7, group, "", 1, "L", false, 0, "")
 		}
 		num := "0"
 		if r.pages != nil {
-			num = strconv.Itoa(r.pages[i])
+			num = strconv.Itoa(r.pages[e.item])
 		}
-		link := r.links[i]
-		r.font("", 11, [3]int{0, 0, 0})
-		tw := f.GetStringWidth(s.Title) + 1
-		f.CellFormat(tw, 6, s.Title, "", 0, "L", false, link, "")
+		link := r.links[e.item]
+		r.font("", 11, black)
+		tw := f.GetStringWidth(e.title) + 1
+		f.CellFormat(tw, 6, e.title, "", 0, "L", false, link, "")
 		used := tw
-		if r.p.Sort != library.SortArtist && s.Artist != "" {
+		if e.note != "" {
 			r.font("I", 9, grey)
-			aw := f.GetStringWidth(r.p.Artist(s)) + 3
-			f.CellFormat(aw, 6, "  "+r.p.Artist(s), "", 0, "L", false, link, "")
+			aw := f.GetStringWidth(e.note) + 3
+			f.CellFormat(aw, 6, "  "+e.note, "", 0, "L", false, link, "")
 			used += aw
 		}
-		r.font("", 11, [3]int{0, 0, 0})
+		r.font("", 11, black)
 		nw := f.GetStringWidth("0000")
 		rest := width - used - nw
 		r.font("", 9, grey)
@@ -187,7 +214,7 @@ func (r *renderer) toc() {
 			dots = strings.Repeat(" .", int((rest-1)/dw))
 		}
 		f.CellFormat(max(rest, 0), 6, dots, "", 0, "R", false, link, "")
-		r.font("", 11, [3]int{0, 0, 0})
+		r.font("", 11, black)
 		f.CellFormat(nw, 6, num, "", 1, "R", false, link, "")
 	}
 }
@@ -207,14 +234,12 @@ func (r *renderer) tocGroup(s *song.Song) string {
 	return string(unicode.ToUpper(ch))
 }
 
-func (r *renderer) song(i int, s *song.Song) {
+func (r *renderer) song(item int, s *song.Song) {
 	f := r.f
 	r.cur, r.curStart = s, f.PageNo()+1
-	f.AddPage()
-	f.SetLink(r.links[i], 0, -1)
-	r.starts = append(r.starts, f.PageNo())
+	r.startItem(item)
 
-	r.font("B", 22, [3]int{0, 0, 0})
+	r.font("B", 22, black)
 	f.MultiCell(0, 10, s.Title, "", "L", false)
 	y := f.GetY()
 	r.font("I", 13, grey)
@@ -288,7 +313,7 @@ func (r *renderer) lyrics(lines []string, size float64) {
 	f := r.f
 	pageW, pageH := f.GetPageSize()
 	width := pageW - marginL - marginR
-	r.font("", size, [3]int{0, 0, 0})
+	r.font("", size, black)
 	avail := pageH - marginB - f.GetY()
 	if r.textHeight(lines, width) > avail {
 		colW := (width - 8) / 2
@@ -334,7 +359,7 @@ func (r *renderer) textLines(lines []string, x, w, size float64) {
 			r.f.Ln(lyricStanzaH)
 			continue
 		}
-		r.font("", size, [3]int{0, 0, 0}) // the header of a new page changes the font
+		r.font("", size, black) // the header of a new page changes the font
 		r.f.SetX(x)
 		r.f.MultiCell(w, lyricLineH, l, "", "L", false)
 	}

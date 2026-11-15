@@ -39,7 +39,8 @@ There are no automated tests. To check a change, run the commands in Part 2 and 
 | `song/template.go` | The file that `nash create` writes. |
 | `library/` | Loads the songs folder and `taxonomy.yaml`. Checks across songs (`library.go`: duplicate titles; `artist.go`: similar artists, titles and tags). Filters and sorting (`filter.go`). |
 | `config/` | Where the songs folder is stored. |
-| `pdf/` | `render.go`: pages, table of contents, lyrics. `progression.go`: the chart and chord symbols. |
+| `pdf/` | `render.go`: pages, table of contents, lyrics. `progression.go`: the chart and chord symbols. `cheatsheet.go`: the cheat-sheet pages. |
+| `theory/` | Scale spelling and diatonic chords for the cheat sheets. Pure, no I/O. |
 | `fonts/` | DejaVu fonts, embedded with `go:embed`. |
 
 To add a progression symbol, parse it in `song/nashville.go` and draw it in `pdf/progression.go`.
@@ -47,7 +48,7 @@ The layout constants of the PDF are at the top of `pdf/render.go`.
 
 ## Fonts
 
-DejaVu Sans (regular, bold, oblique) and DejaVu Sans Mono, from the Debian package
+DejaVu Sans (regular, bold, oblique), from the Debian package
 `fonts-dejavu-core`. They have the `△ ♭ ♯ −` glyphs. The license is in `fonts/LICENSE`
 (Bitstream Vera license, which allows embedding and redistribution).
 
@@ -63,7 +64,7 @@ nash create "The Thrill is Gone" --artist "B.B. King" --key Bm --tempo 90 --time
     --genre blues --feel slow
 # edit ~/songs/the-thrill-is-gone.md: fill in the Progression and the Lyrics
 nash validate            # check all songs
-nash book                # write songbook.pdf with all songs
+nash book                # write ./songbook.pdf with all songs
 ```
 
 ## Songs folder
@@ -146,7 +147,7 @@ Write the chart as you want it to look. Tokens that line up in the file also lin
 | `\|I\|` `\|V\|` `\|C\|` `\|B\|` `\|S\|` `\|O\|` | Section label (1–3 letters or digits): intro, verse, chorus, bridge, solo, outro | The label in a box |
 | `1` … `7` | Major chord on that degree | **1** |
 | `1-` | Minor | **1−** |
-| `57` | Dominant 7th: the first digit is the chord, the rest is the extension | **5** with a small 7 below |
+| `57` | Dominant 7th: the first digit is the chord, the rest is the extension | **5** with a small 7 above |
 | `6^7` | Major 7th | **6** with a small △7 above |
 | `b7`, `#4` | Flat or sharp degree | ♭7, ♯4 |
 | `4/1` | Slash chord: 4 with 1 in the bass | 4/1 |
@@ -185,17 +186,21 @@ artists:
 ### nash init
 
 ```sh
-nash init                        # use ./songs
-nash init ~/songs                # use another folder
+nash init                        # keep the configured folder; if none, ask for one
+nash init ~/music/charts         # use this folder
 nash init ~/songs --taxonomy     # create taxonomy.yaml without asking
 nash init ~/songs --no-taxonomy  # do not create taxonomy.yaml
 ```
 
 This command saves the songs folder in the config file and creates the folder if it is
-missing. If the folder has no `taxonomy.yaml`, nash asks whether to create one (the default
-answer is yes). If the input is not a terminal, nash does not ask and creates the file. nash
-never changes an existing `taxonomy.yaml`. If the folder has no songs, nash adds
-`example-song.md`.
+missing. Without a folder argument, it keeps the folder that is already configured, so it is
+safe to run again. If no folder is configured, it asks for one (the default answer is
+`~/songs`). In a script, where the input is not a terminal, it does not ask: give the folder
+as an argument.
+
+If the folder has no `taxonomy.yaml`, nash asks whether to create one (the default answer is
+yes). If the input is not a terminal, nash does not ask and creates the file. nash never
+changes an existing `taxonomy.yaml`. If the folder has no songs, nash adds `example-song.md`.
 
 ### nash create
 
@@ -284,22 +289,44 @@ Both commands print a table (title, artist, key, tempo, genre, file), then the n
 ### nash book
 
 ```sh
-nash book                                        # all songs → songbook.pdf
-nash book blues -o blues.pdf                     # free text, like nash find
-nash book --sort artist --book-title "Gig Book"  # grouped by artist
-nash book --tag gig --no-toc                     # no title page, no contents
+nash book                                          # all songs → ./songbook.pdf
+nash book ~/gigs                                   # → ~/gigs/songbook.pdf
+nash book blues.pdf --genre blues                  # only blues songs → ./blues.pdf
+nash book --text spell                             # free text, like nash find
+nash book --sort artist --book-title "Gig Book"    # grouped by artist
+nash book --tag gig --no-toc                       # no table of contents
+nash book --cheat-sheets all                       # add the reference pages
 ```
 
-The book has a title page and a table of contents, with a link and a page number for each
-song. Each song starts on a new page. If the lyrics do not fit, nash puts them in two
+The optional argument is where to write the PDF:
+
+- no argument: `songbook.pdf` in the current directory
+- an existing folder: `songbook.pdf` in that folder
+- anything else: that file name (`.pdf` is added if it is missing). Its folder must exist.
+
+The book has, in this order:
+
+1. A title page with the book title.
+2. A table of contents, with a link and a page number for each cheat sheet and song.
+3. The cheat sheets you choose with `--cheat-sheets` (none by default):
+   - `notation`: every symbol nash prints and what it means, for readers of the book. (To
+     write songs, see [Nashville notation](#nashville-notation).)
+   - `scales`: the major, natural minor and harmonic minor step patterns, and the chord on
+     each degree.
+   - `keys`: the chord on each degree in all 12 major and 12 minor keys (with the 5⁷ of
+     each minor key), to turn numbers into chord letters.
+4. The songs.
+
+Each song starts on a new page. If the lyrics do not fit, nash puts them in two
 columns. If they still do not fit, the song continues on the next page, with "(cont.)" at the
 top. Every page except the title page has a page number.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-o`, `--output` | `songbook.pdf` | The PDF file to write. |
+| `--text` | none | Free text in title, artist, genre, feel, tags or lyrics, as in `nash find`. |
 | `--book-title` | `Song Book` | The title on the title page. |
-| `--no-toc` | off | Leave out the title page and the table of contents. |
+| `--cheat-sheets` | none | Comma-separated: `notation`, `scales`, `keys`, or `all`. They are always printed in this order. |
+| `--no-toc` | off | Leave out the table of contents. |
 
 ### Filters and sorting
 

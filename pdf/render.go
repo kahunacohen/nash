@@ -135,6 +135,7 @@ func (r *renderer) footer() {
 		return // no number on the title page
 	}
 	r.f.SetY(-12)
+	r.f.SetX(marginL) // a page break inside an indented list item leaves the left margin moved
 	r.font("", 9, grey)
 	r.f.CellFormat(0, 5, strconv.Itoa(r.f.PageNo()), "", 0, "C", false, 0, "")
 }
@@ -264,7 +265,11 @@ func (r *renderer) song(item int, s *song.Song) {
 		case "lyrics":
 			r.lyrics(sec.Lines, 11)
 		default:
-			r.lyrics(sec.Lines, 10)
+			if sec.Fenced {
+				r.lyrics(sec.Lines, 10)
+			} else {
+				r.markdown(sec.Lines, 10)
+			}
 		}
 		f.Ln(5)
 	}

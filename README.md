@@ -133,7 +133,25 @@ Only `title` is required. Field names are lowercase. An unknown field is an erro
 
 - `## Progression`: one code block that starts with ` ```nashville `. See [Nashville notation](#nashville-notation).
 - `## Lyrics`: one code block. A blank line starts a new stanza.
-- Any other section, for example `## Notes`, is printed as plain text under its name.
+- Any other section, for example `## Notes` or `## Bass`, is printed under its name. If the
+  section is in a code block, it is printed exactly as written. If not, nash prints its
+  Markdown formatting, as in the table below. Each line in the file is a line in the PDF:
+  nash does not join lines into paragraphs.
+
+| You write | Printed as |
+|---|---|
+| `` `text` `` | text, without the backticks (there is no monospace font) |
+| `**text**`, `__text__` | **bold** |
+| `*text*`, `_text_` | *italic* |
+| `***text***` | bold (there is no bold-italic font) |
+| `- item`, `* item`, `+ item` | • item. Indent the line by two spaces for each nested level. |
+| `1. item` | 1. item |
+| `### Heading` (3 to 6 `#`) | A bold line |
+| `[text](url)` | text, as a link |
+| `\*` | `*`. A backslash before a punctuation character prints that character as it is. |
+
+An underscore inside a word (`snake_case`), or a `*` with spaces on both sides (`3 * 4`), is
+printed as it is.
 
 ## Nashville notation
 

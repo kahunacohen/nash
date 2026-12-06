@@ -82,8 +82,10 @@ func (r *renderer) sectionBox(x, base, unit float64, label string) {
 	f.Text(x+(w-f.GetStringWidth(label))/2, base, label)
 }
 
-// splitBar draws the chords and beat dots of one bar, starting at x, keeping the columns they
-// have in the source, with one line under them all.
+const splitGap = 0.6 // mm, the least space between items in a split bar
+
+// splitBar draws the chords and beat dots of one bar, starting at x, with one line under them
+// all. Each item keeps its source column, unless that would overlap the item before it.
 func (r *renderer) splitBar(t song.Token, x, base, unit float64) {
 	f := r.f
 	at := func(col int) float64 { return x + float64(col-t.Col)*unit }
@@ -92,8 +94,11 @@ func (r *renderer) splitBar(t song.Token, x, base, unit float64) {
 		start = at(t.Items[0].Col)
 	}
 	end := start
-	for _, it := range t.Items {
+	for i, it := range t.Items {
 		ix := at(it.Col)
+		if i > 0 {
+			ix = max(ix, end+splitGap) // a chord can be wider than its columns: "6-..5"
+		}
 		switch it.Kind {
 		case song.TokenChord:
 			end = max(end, r.chord(ix, base, it.Chord))

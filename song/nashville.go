@@ -11,7 +11,7 @@ type TokenKind string
 const (
 	TokenAnnotation  TokenKind = "annotation"   // (3x), (Repeat & Fade)
 	TokenBar         TokenKind = "bar"          // |
-	TokenBeat        TokenKind = "beat"         // . or .. inside a split bar: one beat per dot
+	TokenBeat        TokenKind = "beat"         // . or .. inside a split bar, alone or after a chord: one beat per dot
 	TokenChord       TokenKind = "chord"        // 1-, 6^7, 57, b7, 4/1
 	TokenDoubleBar   TokenKind = "double-bar"   // ||
 	TokenRepeatBar   TokenKind = "repeat-bar"   // %
@@ -144,22 +144,28 @@ func splitBar(runes []rune, start, end int) Token {
 			i++
 			continue
 		}
+		// A word is split where dots start and stop, so "6-..5" is 6-, two beats, 5. No chord
+		// contains a dot, so the split cannot break a chord.
 		ws := i
-		for i < inner && !isSpace(runes[i]) {
+		dots := runes[i] == '.'
+		for i < inner && !isSpace(runes[i]) && (runes[i] == '.') == dots {
 			i++
 		}
-		w := string(runes[ws:i])
-		it := Token{Col: ws, Text: w}
-		if beatRe.MatchString(w) {
-			it.Kind = TokenBeat
-		} else if c := ParseChord(w); c != nil {
-			it.Kind, it.Chord = TokenChord, c
-		} else {
-			it.Kind = TokenText
-		}
-		t.Items = append(t.Items, it)
+		t.Items = append(t.Items, splitBarItem(string(runes[ws:i]), ws))
 	}
 	return t
+}
+
+func splitBarItem(w string, col int) Token {
+	it := Token{Col: col, Text: w}
+	if beatRe.MatchString(w) {
+		it.Kind = TokenBeat
+	} else if c := ParseChord(w); c != nil {
+		it.Kind, it.Chord = TokenChord, c
+	} else {
+		it.Kind = TokenText
+	}
+	return it
 }
 
 func classify(w string, col int) Token {

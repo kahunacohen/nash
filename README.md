@@ -171,7 +171,7 @@ Write the chart as you want it to look. Tokens that line up in the file also lin
 | `4/1` | Slash chord: 4 with 1 in the bass | 4/1 |
 | `7o`, `7ø`, `5+`, `5sus4` | Diminished, half-diminished, augmented, suspended | Small mark above |
 | `[1 4]` | Split bar: the chords in the brackets share one bar, split evenly (two beats each in 4/4) | The chords with one line under them |
-| `[1 . . 4]` | Split bar with beats: each `.` adds one beat to the chord before it (here 1 for three beats, 4 for one). `..` is two beats | The chords and dots with one line under them |
+| `[1 . . 4]` | Split bar with beats: each `.` adds one beat to the chord before it (here 1 for three beats, 4 for one). The spaces are optional: `[1..4]` is the same bar | The chords and dots with one line under them |
 | `%` | Repeat the previous bar | % |
 | `\|`, `\|\|` | Bar line, double bar line | Thin lines |
 | `\|\|:` … `:\|\|` | Repeat start and end | Repeat signs |

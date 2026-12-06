@@ -170,12 +170,21 @@ Write the chart as you want it to look. Tokens that line up in the file also lin
 | `b7`, `#4` | Flat or sharp degree | ♭7, ♯4 |
 | `4/1` | Slash chord: 4 with 1 in the bass | 4/1 |
 | `7o`, `7ø`, `5+`, `5sus4` | Diminished, half-diminished, augmented, suspended | Small mark above |
+| `[1 4]` | Split bar: the chords in the brackets share one bar, split evenly (two beats each in 4/4) | The chords with one line under them |
+| `[1 . . 4]` | Split bar with beats: each `.` adds one beat to the chord before it (here 1 for three beats, 4 for one). `..` is two beats | The chords and dots with one line under them |
 | `%` | Repeat the previous bar | % |
 | `\|`, `\|\|` | Bar line, double bar line | Thin lines |
 | `\|\|:` … `:\|\|` | Repeat start and end | Repeat signs |
 | `(3x)`, `(Repeat & Fade)` | Note; the words in brackets stay together | Small grey italic |
 
 An unknown token is printed as plain text, and `nash validate` gives a warning.
+
+`nash validate` also warns when a split bar has no closing `]`, no chords, starts with a dot, or
+has a word that is not a chord or dot. When the song has a `time`, it also checks the beats:
+
+- A split bar with dots must fill exactly one bar. In 6/8, 9/8 and 12/8, both eighths and
+  dotted quarters count: `6` or `2` beats in 6/8.
+- A split bar without dots must not have more chords than the bar has beats (4 in 4/4, 6 in 6/8).
 
 ## taxonomy.yaml
 

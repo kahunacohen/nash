@@ -107,6 +107,11 @@ func (r *renderer) notationSheet() {
 		c := song.ParseChord(s)
 		return func(x, base float64) { r.chord(x, base, c) }
 	}
+	split := func(s string) func(x, base float64) {
+		t := song.TokenizeLine(s)[0]
+		lead := float64(t.Items[0].Col-t.Col) * maxUnit // the "[" column, which prints nothing
+		return func(x, base float64) { r.splitBar(t, x-lead, base, maxUnit) }
+	}
 	text := func(style string, size float64, color [3]int, s string) func(x, base float64) {
 		return func(x, base float64) {
 			r.font(style, size, color)
@@ -126,6 +131,8 @@ func (r *renderer) notationSheet() {
 		{chord("5sus4"), "Suspended 4th"},
 		{chord("b7"), "Flat degree (♯ for a sharp degree)"},
 		{chord("4/1"), "Slash chord: 4 with 1 in the bass"},
+		{split("[1 4]"), "Two chords in one bar, two beats each in 4/4"},
+		{split("[1 . . 4]"), "Each dot is one more beat: 1 for three beats, 4 for one"},
 		{text("B", chordPt, black, "%"), "Repeat the previous bar"},
 		{func(x, b float64) { r.barLines(x+2, b, false); r.barLines(x+8, b, true) }, "Bar line, double bar line"},
 		{func(x, b float64) { r.repeat(x+2, b, true); r.repeat(x+12, b, false) }, "Repeat the bars between the signs"},

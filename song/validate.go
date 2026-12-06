@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -159,7 +161,7 @@ func Validate(s *Song, tax *Taxonomy) []Problem {
 	case !prog.Fenced || prog.Fence != "nashville":
 		add(SeverityError, prog.Line, nil, "the Progression must be in a code block that starts with ```nashville")
 	default:
-		probs = append(probs, validateProgression(s.Path, prog)...)
+		probs = append(probs, validateProgression(s, prog)...)
 	}
 	if s.Section("Lyrics") == nil {
 		add(SeverityWarning, 0, nil, "missing '## Lyrics' section")
@@ -167,8 +169,9 @@ func Validate(s *Song, tax *Taxonomy) []Problem {
 	return probs
 }
 
-func validateProgression(path string, prog *Section) []Problem {
+func validateProgression(s *Song, prog *Section) []Problem {
 	var probs []Problem
+	path := s.Path
 	open, openLine := 0, 0
 	for i, l := range prog.Lines {
 		line := prog.LineNos[i]
@@ -177,6 +180,10 @@ func validateProgression(path string, prog *Section) []Problem {
 			case TokenText:
 				probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning,
 					Message: fmt.Sprintf("progression token %q is not a known chord or symbol; it will print as plain text", t.Text)})
+			case TokenSplitBar:
+				for _, msg := range splitBarProblems(t, s.Time) {
+					probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning, Message: msg})
+				}
 			case TokenRepeatStart:
 				if open > 0 {
 					probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning, Message: fmt.Sprintf("'||:' opened again before the '||:' on line %d was closed", openLine)})
@@ -194,6 +201,66 @@ func validateProgression(path string, prog *Section) []Problem {
 		probs = append(probs, Problem{File: path, Line: openLine, Severity: SeverityWarning, Message: "'||:' has no matching ':||'"})
 	}
 	return probs
+}
+
+// splitBarProblems checks one split bar. time is the song's time signature, "" if not set.
+func splitBarProblems(t Token, time string) []string {
+	var msgs []string
+	if !t.Closed() {
+		msgs = append(msgs, fmt.Sprintf("split bar %q has no closing ']'", t.Text))
+	}
+	chords := 0
+	for i, it := range t.Items {
+		switch it.Kind {
+		case TokenChord:
+			chords++
+		case TokenBeat:
+			if i == 0 {
+				msgs = append(msgs, fmt.Sprintf("split bar %q starts with a beat dot: put a chord before the dots", t.Text))
+			}
+		default:
+			msgs = append(msgs, fmt.Sprintf("split bar %q: %q is not a chord or beat dot; it will print as plain text", t.Text, it.Text))
+		}
+	}
+	if chords == 0 {
+		msgs = append(msgs, fmt.Sprintf("split bar %q has no chords", t.Text))
+		return msgs
+	}
+	beats, explicit := t.Beats()
+	if !ValidTime(time) {
+		return msgs
+	}
+	want := barBeats(time)
+	switch {
+	case want == nil:
+	case explicit && !slices.Contains(want, beats):
+		msgs = append(msgs, fmt.Sprintf("split bar %q has %d beats, but a bar of %s has %s", t.Text, beats, time, joinInts(want, " or ")))
+	case !explicit && chords > slices.Max(want):
+		msgs = append(msgs, fmt.Sprintf("split bar %q has %d chords, but a bar of %s has only %d beats", t.Text, chords, time, slices.Max(want)))
+	}
+	return msgs
+}
+
+// barBeats returns the beat counts that fill one bar of a valid time signature, or nil. Compound meters
+// (6/8, 9/8, 12/8) can be counted in eighths or in dotted quarters, so both counts are allowed.
+func barBeats(time string) []int {
+	num, den, _ := strings.Cut(time, "/")
+	n, err := strconv.Atoi(num)
+	if err != nil {
+		return nil
+	}
+	if den == "8" && n > 3 && n%3 == 0 {
+		return []int{n, n / 3}
+	}
+	return []int{n}
+}
+
+func joinInts(ns []int, sep string) string {
+	s := make([]string, len(ns))
+	for i, n := range ns {
+		s[i] = strconv.Itoa(n)
+	}
+	return strings.Join(s, sep)
 }
 
 func didYouMean(s []string) string {

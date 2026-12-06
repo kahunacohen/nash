@@ -45,6 +45,8 @@ func (r *renderer) progression(lines []string) {
 				r.sectionBox(x, base, unit, t.Text)
 			case song.TokenChord:
 				r.chord(x, base, t.Chord)
+			case song.TokenSplitBar:
+				r.splitBar(t, x, base, unit)
 			case song.TokenBar:
 				r.barLines(x+unit/2, base, false)
 			case song.TokenDoubleBar:
@@ -80,8 +82,50 @@ func (r *renderer) sectionBox(x, base, unit float64, label string) {
 	f.Text(x+(w-f.GetStringWidth(label))/2, base, label)
 }
 
-// chord draws one chord: ♭6, 1−, 6△7 and 5⁷ (△ and extension raised), 4/1.
-func (r *renderer) chord(x, base float64, c *song.Chord) {
+// splitBar draws the chords and beat dots of one bar, starting at x, keeping the columns they
+// have in the source, with one line under them all.
+func (r *renderer) splitBar(t song.Token, x, base, unit float64) {
+	f := r.f
+	at := func(col int) float64 { return x + float64(col-t.Col)*unit }
+	start := x
+	if len(t.Items) > 0 {
+		start = at(t.Items[0].Col)
+	}
+	end := start
+	for _, it := range t.Items {
+		ix := at(it.Col)
+		switch it.Kind {
+		case song.TokenChord:
+			end = max(end, r.chord(ix, base, it.Chord))
+		case song.TokenBeat:
+			end = max(end, r.beatDots(ix, base, unit, len(it.Text)))
+		default:
+			r.font("", 12, black)
+			f.Text(ix, base, it.Text)
+			end = max(end, ix+f.GetStringWidth(it.Text))
+		}
+	}
+	f.SetDrawColor(0, 0, 0)
+	f.SetLineWidth(0.4)
+	f.Line(start-0.3, base+1.8, end+0.3, base+1.8)
+}
+
+// beatDots draws n beat dots, one per source column from x, and returns where the last one ends.
+func (r *renderer) beatDots(x, base, unit float64, n int) float64 {
+	f := r.f
+	f.SetFillColor(0, 0, 0)
+	const radius = 0.55
+	cx := x + unit/2
+	for range n {
+		f.Circle(cx, base-1.6, radius, "F")
+		cx += unit
+	}
+	return cx - unit + radius
+}
+
+// chord draws one chord: ♭6, 1−, 6△7 and 5⁷ (△ and extension raised), 4/1. It returns the x
+// where the chord ends.
+func (r *renderer) chord(x, base float64, c *song.Chord) float64 {
 	f := r.f
 	put := func(style string, size, dy float64, s string) {
 		r.font(style, size, black)
@@ -117,6 +161,7 @@ func (r *renderer) chord(x, base float64, c *song.Chord) {
 		}
 		put("B", 12, 0, c.Bass)
 	}
+	return x
 }
 
 // barLines draws | (single) or || (double) centred on cx.

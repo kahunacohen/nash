@@ -11,12 +11,14 @@ type TokenKind string
 const (
 	TokenAnnotation  TokenKind = "annotation"   // (3x), (Repeat & Fade)
 	TokenBar         TokenKind = "bar"          // |
+	TokenBeat        TokenKind = "beat"         // . or .. inside a split bar: one beat per dot
 	TokenChord       TokenKind = "chord"        // 1-, 6^7, 57, b7, 4/1
 	TokenDoubleBar   TokenKind = "double-bar"   // ||
 	TokenRepeatBar   TokenKind = "repeat-bar"   // %
 	TokenRepeatEnd   TokenKind = "repeat-end"   // :||
 	TokenRepeatStart TokenKind = "repeat-start" // ||:
 	TokenSection     TokenKind = "section"      // |I| |V| |C| ...
+	TokenSplitBar    TokenKind = "split-bar"    // [1 4], [1 . . 4]: several chords in one bar
 	TokenText        TokenKind = "text"         // anything not recognised
 )
 
@@ -38,11 +40,33 @@ type Chord struct {
 type Token struct {
 	Chord *Chord
 	Col   int
+	Items []Token // the chords and beats of a split bar, each with its own Col
 	Kind  TokenKind
 	Text  string
 }
 
+// Beats returns the number of beats a split bar spells out: one per chord plus one per dot.
+// ok is false when the bar has no dots, which means its chords split the bar evenly.
+func (t Token) Beats() (n int, ok bool) {
+	for _, it := range t.Items {
+		switch it.Kind {
+		case TokenChord:
+			n++
+		case TokenBeat:
+			n += len(it.Text)
+			ok = true
+		}
+	}
+	return n, ok
+}
+
+// Closed reports whether a split bar has its closing bracket.
+func (t Token) Closed() bool {
+	return t.Kind != TokenSplitBar || strings.HasSuffix(t.Text, "]")
+}
+
 var (
+	beatRe    = regexp.MustCompile(`^\.+$`)
 	chordRe   = regexp.MustCompile(`^([b#]?)([1-7])(-?)(\^|o|ø|\+)?(sus[24]?)?(\d{1,2})?(?:/([b#]?)([1-7]))?$`)
 	sectionRe = regexp.MustCompile(`^\|([A-Za-z0-9]{1,3})\|$`)
 )
@@ -63,32 +87,79 @@ func ParseChord(s string) *Chord {
 }
 
 // TokenizeLine splits one progression line into tokens.
-// Words inside parentheses are joined into one annotation token.
+// Words inside parentheses are joined into one annotation token. Words inside square brackets
+// are joined into one split-bar token, whose Items are its chords and beats.
 func TokenizeLine(line string) []Token {
 	var toks []Token
 	runes := []rune(line)
 	i := 0
 	for i < len(runes) {
-		if runes[i] == ' ' || runes[i] == '\t' {
+		if isSpace(runes[i]) {
 			i++
 			continue
 		}
 		start := i
-		if runes[i] == '(' {
-			for i < len(runes) && runes[i] != ')' {
+		switch runes[i] {
+		case '(', '[':
+			end := closing(runes[i])
+			for i < len(runes) && runes[i] != end {
 				i++
 			}
 			if i < len(runes) {
 				i++
 			}
-		} else {
-			for i < len(runes) && runes[i] != ' ' && runes[i] != '\t' {
+			if runes[start] == '[' {
+				toks = append(toks, splitBar(runes, start, i))
+				continue
+			}
+		default:
+			for i < len(runes) && !isSpace(runes[i]) {
 				i++
 			}
 		}
 		toks = append(toks, classify(string(runes[start:i]), start))
 	}
 	return toks
+}
+
+func isSpace(r rune) bool { return r == ' ' || r == '\t' }
+
+func closing(open rune) rune {
+	if open == '(' {
+		return ')'
+	}
+	return ']'
+}
+
+// splitBar builds the split-bar token for runes[start:end], which starts with '['.
+func splitBar(runes []rune, start, end int) Token {
+	t := Token{Col: start, Kind: TokenSplitBar, Text: string(runes[start:end])}
+	inner := end
+	if runes[end-1] == ']' {
+		inner--
+	}
+	i := start + 1
+	for i < inner {
+		if isSpace(runes[i]) {
+			i++
+			continue
+		}
+		ws := i
+		for i < inner && !isSpace(runes[i]) {
+			i++
+		}
+		w := string(runes[ws:i])
+		it := Token{Col: ws, Text: w}
+		if beatRe.MatchString(w) {
+			it.Kind = TokenBeat
+		} else if c := ParseChord(w); c != nil {
+			it.Kind, it.Chord = TokenChord, c
+		} else {
+			it.Kind = TokenText
+		}
+		t.Items = append(t.Items, it)
+	}
+	return t
 }
 
 func classify(w string, col int) Token {

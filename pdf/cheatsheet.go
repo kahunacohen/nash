@@ -133,6 +133,8 @@ func (r *renderer) notationSheet() {
 		{chord("4/1"), "Slash chord: 4 with 1 in the bass"},
 		{split("[1 4]"), "Two chords in one bar, two beats each in 4/4"},
 		{split("[1 . . 4]"), "Each dot is one more beat: 1 for three beats, 4 for one"},
+		{chord("<4>"), "Diamond: hit the chord once and let it ring for the whole bar"},
+		{func(x, b float64) { r.hold(r.chord(x, b, song.ParseChord("<4>")), x+14, b) }, "Tie and dash: the chord keeps ringing through the next bar"},
 		{text("B", chordPt, black, "%"), "Repeat the previous bar"},
 		{func(x, b float64) { r.barLines(x+2, b, false); r.barLines(x+8, b, true) }, "Bar line, double bar line"},
 		{func(x, b float64) { r.repeat(x+2, b, true); r.repeat(x+12, b, false) }, "Repeat the bars between the signs"},

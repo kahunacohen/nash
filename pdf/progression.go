@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/go-pdf/fpdf"
+
 	"nash/song"
 )
 
@@ -38,15 +40,22 @@ func (r *renderer) progression(lines []string) {
 		}
 		y := f.GetY()
 		base := y + 6.5
+		held := 0.0 // where the last chord or hold on this line ends; 0 if there is none
 		for _, t := range toks {
 			x := marginL + float64(t.Col)*unit
 			switch t.Kind {
 			case song.TokenSection:
 				r.sectionBox(x, base, unit, t.Text)
 			case song.TokenChord:
-				r.chord(x, base, t.Chord)
+				held = r.chord(x, base, t.Chord)
 			case song.TokenSplitBar:
-				r.splitBar(t, x, base, unit)
+				held = r.splitBar(t, x, base, unit)
+			case song.TokenTie:
+				from := held
+				if from == 0 {
+					from = x - tieLeadIn // the chord is on an earlier line
+				}
+				held = r.hold(from, x, base)
 			case song.TokenBar:
 				r.barLines(x+unit/2, base, false)
 			case song.TokenDoubleBar:
@@ -84,9 +93,30 @@ func (r *renderer) sectionBox(x, base, unit float64, label string) {
 
 const splitGap = 0.6 // mm, the least space between items in a split bar
 
+const (
+	dashW     = 3.4 // mm, the dash of a held bar
+	tieLeadIn = 3.0 // mm, the tie into a held bar whose chord is on an earlier line
+)
+
+// hold draws a held bar: a tie that starts at from, and a dash at x (moved right if from is too
+// close). It returns where the dash ends.
+func (r *renderer) hold(from, x, base float64) float64 {
+	f := r.f
+	x = max(x, from+dashW)
+	f.SetDrawColor(0, 0, 0)
+	f.SetLineWidth(0.3)
+	tieY := base + 0.3
+	to := x + 0.8
+	f.Curve(from+0.3, tieY, (from+to)/2, tieY+2.6, to, tieY, "D")
+	f.SetLineWidth(0.7)
+	f.Line(x, base-1.8, x+dashW, base-1.8)
+	return x + dashW
+}
+
 // splitBar draws the chords and beat dots of one bar, starting at x, with one line under them
-// all. Each item keeps its source column, unless that would overlap the item before it.
-func (r *renderer) splitBar(t song.Token, x, base, unit float64) {
+// all. Each item keeps its source column, unless that would overlap the item before it. It returns
+// where the bar ends.
+func (r *renderer) splitBar(t song.Token, x, base, unit float64) float64 {
 	f := r.f
 	at := func(col int) float64 { return x + float64(col-t.Col)*unit }
 	start := x
@@ -113,6 +143,7 @@ func (r *renderer) splitBar(t song.Token, x, base, unit float64) {
 	f.SetDrawColor(0, 0, 0)
 	f.SetLineWidth(0.4)
 	f.Line(start-0.3, base+1.8, end+0.3, base+1.8)
+	return end
 }
 
 // beatDots draws n beat dots, one per source column from x, and returns where the last one ends.
@@ -128,10 +159,22 @@ func (r *renderer) beatDots(x, base, unit float64, n int) float64 {
 	return cx - unit + radius
 }
 
-// chord draws one chord: ♭6, 1−, 6△7 and 5⁷ (△ and extension raised), 4/1. It returns the x
-// where the chord ends.
+// chord draws one chord: ♭6, 1−, 6△7 and 5⁷ (△ and extension raised), 4/1, and a diamond
+// around it when c.Diamond is set. It returns the x where the chord ends.
 func (r *renderer) chord(x, base float64, c *song.Chord) float64 {
 	f := r.f
+	if c.Diamond {
+		const pad, halfH = 3.0, 4.6 // mm; the pad keeps the chord's corners inside the diamond
+		left := x
+		inner := *c
+		inner.Diamond = false
+		right := r.chord(x+pad, base, &inner) + pad
+		cx, cy := (left+right)/2, base-1.8
+		f.SetDrawColor(0, 0, 0)
+		f.SetLineWidth(0.3)
+		f.Polygon([]fpdf.PointType{{X: left, Y: cy}, {X: cx, Y: cy - halfH}, {X: right, Y: cy}, {X: cx, Y: cy + halfH}}, "D")
+		return right
+	}
 	put := func(style string, size, dy float64, s string) {
 		r.font(style, size, black)
 		f.Text(x, base+dy, s)

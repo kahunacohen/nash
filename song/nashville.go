@@ -20,6 +20,7 @@ const (
 	TokenSection     TokenKind = "section"      // |I| |V| |C| ...
 	TokenSplitBar    TokenKind = "split-bar"    // [1 4], [1 . . 4]: several chords in one bar
 	TokenText        TokenKind = "text"         // anything not recognised
+	TokenTie         TokenKind = "tie"          // _: hold the previous chord through this bar, without hitting it again
 )
 
 // Chord is a parsed Nashville chord. See the chord grammar in README.md.
@@ -27,6 +28,7 @@ type Chord struct {
 	Accidental     string // "", "b" or "#"
 	Bass           string // slash bass degree, "" if none
 	BassAccidental string
+	Diamond        bool   // <1>: hit once and let it ring
 	Extension      string // "7", "9", "11", ...
 	Major          bool   // ^ (drawn as △)
 	Minor          bool   // -
@@ -72,12 +74,20 @@ var (
 )
 
 // ParseChord parses one chord token, or returns nil if it does not match the grammar.
+// A chord in angle brackets, such as <1>, is a diamond.
 func ParseChord(s string) *Chord {
-	m := chordRe.FindStringSubmatch(s)
+	inner, diamond := strings.CutPrefix(s, "<")
+	if diamond {
+		var closed bool
+		if inner, closed = strings.CutSuffix(inner, ">"); !closed {
+			return nil
+		}
+	}
+	m := chordRe.FindStringSubmatch(inner)
 	if m == nil {
 		return nil
 	}
-	c := &Chord{Accidental: m[1], Root: m[2], Minor: m[3] == "-", Sus: m[5], Extension: m[6], Bass: m[8], BassAccidental: m[7]}
+	c := &Chord{Accidental: m[1], Root: m[2], Minor: m[3] == "-", Sus: m[5], Extension: m[6], Bass: m[8], BassAccidental: m[7], Diamond: diamond}
 	if m[4] == "^" {
 		c.Major = true
 	} else {
@@ -183,6 +193,8 @@ func classify(w string, col int) Token {
 		t.Kind = TokenBar
 	case w == "%":
 		t.Kind = TokenRepeatBar
+	case w == "_":
+		t.Kind = TokenTie
 	case sectionRe.MatchString(w):
 		t.Kind = TokenSection
 		t.Text = sectionRe.FindStringSubmatch(w)[1]

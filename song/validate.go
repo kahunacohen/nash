@@ -173,6 +173,7 @@ func validateProgression(s *Song, prog *Section) []Problem {
 	var probs []Problem
 	path := s.Path
 	open, openLine := 0, 0
+	sawChord := false
 	for i, l := range prog.Lines {
 		line := prog.LineNos[i]
 		for _, t := range TokenizeLine(l) {
@@ -180,7 +181,14 @@ func validateProgression(s *Song, prog *Section) []Problem {
 			case TokenText:
 				probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning,
 					Message: fmt.Sprintf("progression token %q is not a known chord or symbol; it will print as plain text", t.Text)})
+			case TokenChord:
+				sawChord = true
+			case TokenTie:
+				if !sawChord {
+					probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning, Message: "'_' has no chord before it to hold"})
+				}
 			case TokenSplitBar:
+				sawChord = true
 				for _, msg := range splitBarProblems(t, s.Time) {
 					probs = append(probs, Problem{File: path, Line: line, Severity: SeverityWarning, Message: msg})
 				}

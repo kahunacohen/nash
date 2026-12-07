@@ -172,6 +172,8 @@ Write the chart as you want it to look. Tokens that line up in the file also lin
 | `7o`, `7ø`, `5+`, `5sus4` | Diminished, half-diminished, augmented, suspended | Small mark above |
 | `[1 4]` | Split bar: the chords in the brackets share one bar, split evenly (two beats each in 4/4) | The chords with one line under them |
 | `[1 . . 4]` | Split bar with beats: each `.` adds one beat to the chord before it (here 1 for three beats, 4 for one). The spaces are optional: `[1..4]` is the same bar | The chords and dots with one line under them |
+| `<4>` | Diamond: hit the chord once on beat 1 and let it ring for the whole bar. Any chord can go inside: `<57>`, `<4/1>`, also in a split bar | The chord in a diamond |
+| `_` | Hold: the chord before it keeps ringing through this bar, without being hit again. Use one `_` for each extra bar: `<4> _ _` is three bars. It can continue a chord from the line before | A tie from the chord, then – |
 | `%` | Repeat the previous bar | % |
 | `\|`, `\|\|` | Bar line, double bar line | Thin lines |
 | `\|\|:` … `:\|\|` | Repeat start and end | Repeat signs |
@@ -179,7 +181,7 @@ Write the chart as you want it to look. Tokens that line up in the file also lin
 
 An unknown token is printed as plain text, and `nash validate` gives a warning.
 
-`nash validate` also warns when a split bar has no closing `]`, no chords, starts with a dot, or
+`nash validate` also warns when a `_` has no chord before it, and when a split bar has no closing `]`, no chords, starts with a dot, or
 has a word that is not a chord or dot. When the song has a `time`, it also checks the beats:
 
 - A split bar with dots must fill exactly one bar. In 6/8, 9/8 and 12/8, both eighths and
